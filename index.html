@@ -273,7 +273,7 @@ function clearDirectoryCache() {
 async function api(path, { method = "GET", body, auth = true } = {}) {
   if (state.sessionExpiresAt && Date.now() >= state.sessionExpiresAt) {
     logout();
-    throw Object.assign(new Error("자정이 되어 로그인이 만료되었습니다. 다시 로그인해주세요."), { status: 401 });
+    throw Object.assign(new Error("일요일 낮 12시(한국시간)가 되어 로그인이 만료되었습니다. 다시 로그인해주세요."), { status: 401 });
   }
   const requestSessionExpiresAt = state.sessionExpiresAt;
   const token = auth ? state.idToken : null;
@@ -303,7 +303,7 @@ async function api(path, { method = "GET", body, auth = true } = {}) {
       }
       if (requestSessionExpiresAt && Date.now() >= requestSessionExpiresAt) {
         if (!token || token === state.idToken) logout();
-        throw Object.assign(new Error("자정이 되어 로그인이 만료되었습니다. 다시 로그인해주세요."), { status: 401 });
+        throw Object.assign(new Error("일요일 낮 12시(한국시간)가 되어 로그인이 만료되었습니다. 다시 로그인해주세요."), { status: 401 });
       }
       if (token && token !== state.idToken) {
         throw Object.assign(new Error("로그인 상태가 변경되었습니다. 다시 시도해주세요."), { status: 401 });

@@ -24,7 +24,7 @@ function browser() {
   vm.runInContext('go = () => {}; render = () => {}; refreshSignupCount = () => {};', context);
   return { context, storage, timers, listeners, app, jump: (time) => { now = time; } };
 }
-const expires = Date.parse("2026-10-21T15:00:00Z");
+const expires = Date.parse("2026-10-25T03:00:00Z");
 const data = { sessionToken: "ot1.payload.signature", sessionExpiresAt: expires };
 
 test("reload restores app session without requesting a renewed session", async () => {
@@ -52,14 +52,14 @@ test("network and server failures retain saved session; 401 clears it", async ()
   }
 });
 
-test("midnight timer, Safari wake and API calls clear expired sessions", async () => {
-  for (const trigger of ["timer", "pageshow", "visibilitychange", "api", "boot"]) {
+test("Sunday noon timer, Safari wake and API calls clear expired sessions", async () => {
+  for (const trigger of ["timer", "pageshow", "visibilitychange", "focus", "api", "boot"]) {
     const b = browser(); b.context.saveSession(data);
     const timer = [...b.timers.values()].at(-1);
-    assert.equal(timer.delay, 3600000);
+    assert.equal(timer.delay, expires - Date.parse("2026-10-21T14:00:00Z"));
     b.jump(expires);
     if (trigger === "timer") timer.callback();
-    else if (trigger === "api") await assert.rejects(b.context.api("/api/plans"), /자정/);
+    else if (trigger === "api") await assert.rejects(b.context.api("/api/plans"), /일요일 낮 12시/);
     else if (trigger === "boot") await b.context.bootAuth();
     else b.listeners[trigger]();
     assert.equal(b.storage.has("overtimeSession"), false, trigger);
@@ -105,7 +105,7 @@ test("restoring another account resets the list scope while restoring the same a
   assert.match(b.context.planViewFilterOptionsHtml([user.company]), /<option value="" selected>당사<\/option>/);
 });
 
-test("a request completing after midnight cannot return protected data after timer logout", async () => {
+test("a request completing after Sunday noon cannot return protected data after timer logout", async () => {
   const b = browser(); b.context.saveSession(data);
   let finish;
   b.context.fetch = () => new Promise((resolve) => { finish = resolve; });
@@ -113,6 +113,36 @@ test("a request completing after midnight cannot return protected data after tim
   b.jump(expires);
   [...b.timers.values()].at(-1).callback();
   finish({ ok: true, json: async () => ({ plans: ["private"] }) });
-  await assert.rejects(pending, /자정/);
+  await assert.rejects(pending, /일요일 낮 12시/);
   assert.equal(b.storage.has("overtimeSession"), false);
+});
+
+test("reopening days later keeps the saved session until Sunday noon without renewal", async () => {
+  const first = browser(); first.context.saveSession(data);
+  const reopened = browser();
+  const saved = first.storage.get("overtimeSession");
+  reopened.storage.set("overtimeSession", saved);
+  reopened.jump(Date.parse("2026-10-25T02:59:59Z"));
+  let body;
+  reopened.context.api = async (path, options) => {
+    body = options.body;
+    return { status: "approved", user: { email: "user@example.com" } };
+  };
+  await reopened.context.bootAuth();
+  assert.equal(body.issueSession, undefined);
+  assert.equal(reopened.storage.get("overtimeSession"), saved);
+  assert.equal([...reopened.timers.values()].at(-1).delay, 1000);
+  reopened.jump(expires);
+  reopened.listeners.pageshow();
+  assert.equal(reopened.storage.has("overtimeSession"), false);
+});
+
+test("a full week fits the browser timer and wake before expiry keeps the login", () => {
+  const b = browser();
+  const week = 7 * 24 * 3600000;
+  b.context.saveSession({ ...data, sessionExpiresAt: Date.parse("2026-10-21T14:00:00Z") + week });
+  assert.equal([...b.timers.values()].at(-1).delay, week);
+  b.jump(Date.parse("2026-10-24T14:00:00Z"));
+  for (const name of ["pageshow", "visibilitychange", "focus"]) b.listeners[name]();
+  assert.equal(b.storage.has("overtimeSession"), true);
 });
