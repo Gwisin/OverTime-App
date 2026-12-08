@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHmac } from "node:crypto";
 import { googleJwk, signedToken, keysResponse } from "./test-support/google-token.js";
 
 const env = { GOOGLE_CLIENT_ID: "google-client-id", ALLOWED_ORIGIN: "https://example.com",
@@ -112,7 +113,7 @@ test("expired key cache and rotated key IDs trigger a fresh lookup", async () =>
   }
 });
 
-test("app sessions survive Google expiry, restore without renewal and expire exactly at KST midnight", async () => {
+test("app sessions survive Google expiry, restore without renewal and expire exactly at KST Sunday noon", async () => {
   const worker = await freshWorker();
   const originalNow = Date.now;
   const originalSecret = env.SESSION_SECRET;
@@ -132,7 +133,7 @@ test("app sessions survive Google expiry, restore without renewal and expire exa
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("Cache-Control"), "no-store");
       const { sessionToken, sessionExpiresAt } = await response.json();
-      assert.equal(sessionExpiresAt, Date.parse("2026-10-21T15:00:00Z"));
+      assert.equal(sessionExpiresAt, Date.parse("2026-10-25T03:00:00Z"));
       now += 2 * 3600000;
       assert.equal((await auth(worker, google)).status, 401);
       const restored = await auth(worker, sessionToken);
@@ -181,4 +182,73 @@ test("app session tampering, wrong audience, wrong secret and missing setup fail
       assert.equal((await auth(worker, "ot1.bad.encoding.extra")).status, 401);
     });
   } finally { env.SESSION_SECRET = originalSecret; console.error = originalError; }
+});
+
+test("weekly expiry handles Sunday boundaries, KST date changes and year rollover", async () => {
+  const worker = await freshWorker();
+  const originalNow = Date.now;
+  const originalSecret = env.SESSION_SECRET;
+  env.SESSION_SECRET = "test-only-session-secret-at-least-32-bytes";
+  let now;
+  Date.now = () => now;
+  try {
+    await mocked(async () => {
+      for (const [issuedAt, expected] of [
+        ["2026-12-08T00:00:00Z", "2026-12-13T03:00:00Z"],
+        ["2026-12-12T14:59:59Z", "2026-12-13T03:00:00Z"],
+        ["2026-12-12T15:00:00Z", "2026-12-13T03:00:00Z"],
+        ["2026-12-13T02:59:59Z", "2026-12-13T03:00:00Z"],
+        ["2026-12-13T03:00:00Z", "2026-12-20T03:00:00Z"],
+        ["2026-12-13T03:00:01Z", "2026-12-20T03:00:00Z"],
+        ["2026-12-31T23:00:00Z", "2027-01-03T03:00:00Z"],
+      ]) {
+        now = Date.parse(issuedAt);
+        const response = await worker.fetch(new Request("https://worker.example/api/auth", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ idToken: signedToken(), issueSession: true }),
+        }), env);
+        assert.equal(response.status, 200, issuedAt);
+        const { sessionToken, sessionExpiresAt } = await response.json();
+        assert.equal(sessionExpiresAt, Date.parse(expected), issuedAt);
+        now = sessionExpiresAt - 1;
+        assert.equal((await auth(worker, sessionToken)).status, 200, issuedAt);
+        now = sessionExpiresAt;
+        assert.equal((await auth(worker, sessionToken)).status, 401, issuedAt);
+      }
+    });
+  } finally { Date.now = originalNow; env.SESSION_SECRET = originalSecret; }
+});
+
+test("legacy daily sessions keep their deadline and cannot cross Sunday noon", async () => {
+  const worker = await freshWorker();
+  const originalNow = Date.now;
+  const originalSecret = env.SESSION_SECRET;
+  env.SESSION_SECRET = "test-only-session-secret-at-least-32-bytes";
+  let now;
+  Date.now = () => now;
+  const token = (iat, exp) => {
+    const payload = Buffer.from(JSON.stringify({
+      email: "vendor@example.com", aud: env.GOOGLE_CLIENT_ID,
+      iat: Date.parse(iat) / 1000, exp: Date.parse(exp) / 1000,
+    })).toString("base64url");
+    const message = "ot1." + payload;
+    return message + "." + createHmac("sha256", env.SESSION_SECRET).update(message).digest("base64url");
+  };
+  try {
+    await mocked(async () => {
+      const daily = token("2026-12-08T00:00:00Z", "2026-12-08T15:00:00Z");
+      now = Date.parse("2026-12-08T14:59:59Z");
+      assert.equal((await auth(worker, daily)).status, 200);
+      now += 1000;
+      assert.equal((await auth(worker, daily)).status, 401);
+      const sunday = token("2026-12-13T00:00:00Z", "2026-12-13T15:00:00Z");
+      now = Date.parse("2026-12-13T02:59:59Z");
+      assert.equal((await auth(worker, sunday)).status, 200);
+      now += 1000;
+      assert.equal((await auth(worker, sunday)).status, 401);
+      const extended = token("2026-12-08T00:00:00Z", "2026-12-20T03:00:00Z");
+      now = Date.parse("2026-12-08T01:00:00Z");
+      assert.equal((await auth(worker, extended)).status, 401);
+    });
+  } finally { Date.now = originalNow; env.SESSION_SECRET = originalSecret; }
 });

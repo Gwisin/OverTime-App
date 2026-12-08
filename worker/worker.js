@@ -360,10 +360,17 @@ async function verifyGoogleToken(env, idToken) {
   }
 }
 
-// App sessions expire at the next midnight in Asia/Seoul (UTC+09:00).
+// App sessions expire at the next Sunday noon in Asia/Seoul (UTC+09:00).
 const SESSION_PREFIX = "ot1";
 function midnightKst(seconds) {
   return (Math.floor((seconds + 32400) / 86400) + 1) * 86400 - 32400;
+}
+function sundayNoonKst(seconds) {
+  const kst = new Date((seconds + 32400) * 1000);
+  const dayStart = Math.floor((seconds + 32400) / 86400) * 86400 - 32400;
+  let expiry = dayStart + ((7 - kst.getUTCDay()) % 7) * 86400 + 43200;
+  if (expiry <= seconds) expiry += 7 * 86400;
+  return expiry;
 }
 async function sessionKey(env) {
   if (typeof env.SESSION_SECRET !== "string" || new TextEncoder().encode(env.SESSION_SECRET).length < 32) {
@@ -377,7 +384,7 @@ function base64url(bytes) {
 async function issueSession(env, user) {
   const key = await sessionKey(env);
   const iat = Math.floor(Date.now() / 1000);
-  const exp = midnightKst(iat);
+  const exp = sundayNoonKst(iat);
   const payload = base64url(new TextEncoder().encode(JSON.stringify({ email: user.email, name: user.name, aud: env.GOOGLE_CLIENT_ID, iat, exp })));
   const message = SESSION_PREFIX + "." + payload;
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
@@ -395,7 +402,10 @@ async function verifyIdentity(env, token) {
     const now = Math.floor(Date.now() / 1000);
     if (!env.GOOGLE_CLIENT_ID || data.aud !== env.GOOGLE_CLIENT_ID || typeof data.email !== "string" || !data.email ||
         !Number.isSafeInteger(data.iat) || !Number.isSafeInteger(data.exp) || data.iat > now ||
-        data.exp !== midnightKst(data.iat) || data.exp <= now) return null;
+        // Keep previously issued daily sessions valid until their original expiry,
+        // while enforcing the Sunday cutoff for every session.
+        (data.exp !== sundayNoonKst(data.iat) && data.exp !== midnightKst(data.iat)) ||
+        data.exp <= now || sundayNoonKst(data.iat) <= now) return null;
     return { email: data.email, name: data.name };
   } catch { return null; }
 }
