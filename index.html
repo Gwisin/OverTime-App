@@ -106,6 +106,21 @@
   .home-plan-day h3 { margin: 0; padding: 8px 12px; color: var(--sub); font-size: 13px; }
   .home-plan-entry { display: grid; grid-template-columns: 6.5em minmax(0, min(7.5em, 28%)) minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; height: auto; min-height: 48px; padding: 6px 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; text-align: left; font-weight: 400; white-space: nowrap; }
   .home-plan-entry:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+  .home-plan-list-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:22px 4px 10px; }
+  .home-plan-list-heading .section-title { margin:0; }
+  #planSummaryButton { height:36px; padding:0 12px; white-space:nowrap; }
+  .home-plan-mobile-row { display:grid; grid-template-columns:minmax(0,1fr) 36px; align-items:center; border-top:1px solid var(--line); }
+  .home-plan-mobile-row .home-plan-entry { border-top:0; min-width:0; border-radius:0; }
+  .home-plan-mobile-row:last-child .home-plan-entry { border-bottom-left-radius:var(--radius); }
+  .home-plan-select { display:flex; align-items:center; justify-content:center; margin:0; min-height:44px; cursor:pointer; }
+  .home-plan-select input { width:18px; height:18px; margin:0; padding:0; accent-color:var(--accent); cursor:pointer; }
+  .plan-summary-dialog { width:min(560px, calc(100% - 24px)); max-height:90vh; padding:16px; border:1px solid var(--border); border-radius:var(--radius); background:var(--bg); color:var(--text); overflow:auto; }
+  .plan-summary-dialog::backdrop { background:rgba(0,0,0,.45); }
+  .plan-summary-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; }
+  .plan-summary-heading h2 { margin:0; }
+  .plan-summary-card { overflow-wrap:anywhere; }
+  .plan-summary-card .detail-field-title { margin-top:12px; }
+  .plan-summary-value { white-space:pre-wrap; }
   .home-plan-entry-company, .home-plan-entry-work { overflow: hidden; text-overflow: ellipsis; }
   .home-plan-entry-work { color: var(--sub); }
   @media (min-width: 1024px) {
@@ -120,6 +135,8 @@
     .home-plan-table thead th:nth-child(3), .home-plan-table thead th:nth-child(7) { width: 100px; }
     .home-plan-table thead th:nth-child(4) { width: 14%; }
     .home-plan-table thead th:nth-child(6) { width: 184px; }
+    .home-plan-table thead th:nth-child(8) { width: 44px; padding:0; text-align:center; }
+    .home-plan-table td.home-plan-select-cell { padding:0; }
     .home-plan-table .home-plan-date { white-space: nowrap; }
     .home-plan-table .home-plan-content { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .home-plan-table tbody tr > * { border-top: 1px solid var(--line); }
@@ -243,6 +260,7 @@ const state = {
   user: null, // {email, name, company, org, signatureUrl}
   companies: [],
   homePlans: [], // 홈 목록(정렬 완료) — '더보기'에서 재사용
+  selectedPlanIds: new Set(),
   planVisibleDays: PLAN_DAYS_PER_PAGE, // 홈 목록에 보여줄 날짜 수
   planViewFilter: "", // "" = 역할별 기본값(협력업체는 내 업체, 현대건설/ADMIN은 전체), "__all__" = 전체, 그 외 = 특정 업체명
   route: "login",
@@ -691,6 +709,7 @@ function renderHome() {
 }
 
 function resetPlanListView() {
+  state.selectedPlanIds.clear();
   state.planViewFilter = "";
   state.planVisibleDays = PLAN_DAYS_PER_PAGE;
 }
@@ -768,18 +787,19 @@ function planTableGroupHtml(date, plans) {
       <td><span class="home-plan-content" data-content-id="${esc(plan.id)}" title="${esc(plan.workLocation || "")}">${esc(plan.workLocation || "…")}</span></td>
       <td>${esc(manager)}</td>
       <td>${planListBadgeHtml(plan)}</td>
+      <td class="home-plan-select-cell">${planSelectionHtml(plan)}</td>
     </tr>`;
   }).join("")}</tbody>`;
 }
 function planCardHtml(date, plans) {
   return `<section class="home-plan-day">
     <h3>${esc(planDateLabel(date))}</h3>
-    ${plans.map((plan) => `<button type="button" class="home-plan-entry" data-plan-id="${esc(plan.id)}">
+    ${plans.map((plan) => `<div class="home-plan-mobile-row"><button type="button" class="home-plan-entry" data-plan-id="${esc(plan.id)}">
       <span class="muted">${esc(planListTime(plan))}</span>
       <span class="home-plan-entry-company">${esc(plan.company || "-")}</span>
       <span class="home-plan-entry-work" data-content-id="${esc(plan.id)}">${esc(mobilePlanWorkText(planListWorkText(plan.workLocation)))}</span>
       ${planListBadgeHtml(plan)}
-    </button>`).join("")}
+    </button>${planSelectionHtml(plan)}</div>`).join("")}
   </section>`;
 }
 const planListWorkRequests = new WeakMap();
@@ -832,9 +852,62 @@ function loadPlanListContents(wrap, shown) {
   });
   cells.forEach((cell) => observer.observe(cell));
 }
+function planSelectionHtml(plan) {
+  const id = String(plan.id);
+  return `<label class="home-plan-select"><input type="checkbox" data-summary-id="${esc(id)}" aria-label="${esc(planDateLabel(plan.workDate) + " " + planListTime(plan) + " " + (plan.company || "") + " 요약 선택")}" ${state.selectedPlanIds.has(id) ? "checked" : ""}></label>`;
+}
+function selectedSummaryPlans() {
+  return sortPlansForList(state.homePlans.filter(plan => state.selectedPlanIds.has(String(plan.id)))).reverse();
+}
+function syncPlanSelection() {
+  const button = document.getElementById("planSummaryButton");
+  const count = selectedSummaryPlans().length;
+  if (button) { button.disabled = !count; button.textContent = count ? `요약 (${count})` : "요약"; }
+  document.querySelectorAll("input[data-summary-id]").forEach(input => {
+    input.checked = state.selectedPlanIds.has(input.dataset.summaryId);
+  });
+}
+function summaryCardHtml(plan) {
+  return `<article class="card plan-summary-card">
+    <div class="plan-summary-heading"><h2>${esc(planDateLabel(plan.workDate))}</h2>${planListBadgeHtml(plan)}</div>
+    <div class="muted">${esc(planListTime(plan))} · ${esc(plan.workType || "-")}</div>
+    <p class="detail-company">${esc(plan.company || "-")}</p>
+    <div class="detail-field-title">작업장소/내용</div><div class="plan-summary-value">${esc(plan.workLocation || "-")}</div>
+    <div class="detail-field-title">작업 인원/장비</div><div class="plan-summary-value">${esc(plan.workforceEquipment || "-")}</div>
+    <div class="detail-field-title">상주관리자</div><div class="plan-summary-value">협력업체: ${esc(plan.vendorManagerName || "-")}\n현대건설: ${esc(plan.hyundaiManagerName || "-")}</div>
+  </article>`;
+}
+async function openPlanSummary() {
+  const plans = selectedSummaryPlans();
+  if (!plans.length || document.getElementById("planSummaryDialog")) return;
+  const dialog = document.createElement("dialog");
+  dialog.id = "planSummaryDialog";
+  dialog.className = "plan-summary-dialog";
+  dialog.setAttribute("aria-labelledby", "planSummaryTitle");
+  dialog.innerHTML = `<div class="plan-summary-heading"><h2 id="planSummaryTitle">작업계획서 요약 (${plans.length}건)</h2><button type="button" data-summary-close>닫기</button></div><div data-summary-body aria-live="polite">불러오는 중...</div>`;
+  const body = dialog.querySelector("[data-summary-body]");
+  dialog.querySelector("[data-summary-close]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => dialog.remove(), { once:true });
+  document.getElementById("planListWrap").appendChild(dialog);
+  dialog.showModal();
+  const token = state.idToken, user = state.user;
+  // Use the existing authorized detail endpoint; never include email or signatures.
+  const cards = [];
+  for (const plan of plans) {
+    if (!dialog.isConnected || !dialog.open || token !== state.idToken || user !== state.user) return;
+    try {
+      const data = await api("/api/plans/" + encodeURIComponent(plan.id));
+      cards.push(summaryCardHtml(data.plan));
+    } catch {
+      cards.push(`<article class="card error-text">${esc(planDateLabel(plan.workDate) + " " + planListTime(plan) + " " + (plan.company || ""))} · 상세 조회 실패</article>`);
+    }
+  }
+  if (dialog.isConnected && dialog.open && token === state.idToken && user === state.user) body.innerHTML = cards.join("");
+}
 function bindPlanListActions(wrap) {
   wrap.querySelectorAll("[data-plan-id]").forEach((item) => {
-    item.addEventListener("click", () => {
+    item.addEventListener("click", (event) => {
+      if (event?.target?.closest(".home-plan-select")) return;
       go("detail", item.dataset.planId);
     });
   });
@@ -842,6 +915,7 @@ function bindPlanListActions(wrap) {
 function renderPlanListSection() {
   const wrap = document.getElementById("planListWrap");
   if (!wrap) return;
+  syncPlanSelection();
   const days = groupPlansByDate(state.homePlans);
   if (!days.size) {
     wrap.innerHTML = `<p class="muted">등록된 작업계획서가 없습니다.</p>`;
@@ -854,7 +928,7 @@ function renderPlanListSection() {
         <table aria-labelledby="homePlanListTitle">
           <thead><tr>
             <th scope="col">일자</th><th scope="col">시간</th><th scope="col">구분</th>
-            <th scope="col">업체</th><th scope="col">작업내용</th><th scope="col">현대건설 상주관리자</th><th scope="col">상태</th>
+            <th scope="col">업체</th><th scope="col">작업내용</th><th scope="col">현대건설 상주관리자</th><th scope="col">상태</th><th scope="col">선택</th>
           </tr></thead>
           ${shown.map(([date, plans]) => planTableGroupHtml(date, plans)).join("")}
         </table>
@@ -863,6 +937,13 @@ function renderPlanListSection() {
     </div>
     ${days.size > shown.length ? `<button type="button" class="block" id="showMorePlans">더보기 <span class="muted">(${shown.length}/${days.size}일)</span></button>` : ""}`;
   bindPlanListActions(wrap);
+  wrap.querySelectorAll("input[data-summary-id]").forEach(input => {
+    input.addEventListener("change", () => {
+      if (input.checked) state.selectedPlanIds.add(input.dataset.summaryId);
+      else state.selectedPlanIds.delete(input.dataset.summaryId);
+      syncPlanSelection();
+    });
+  });
   loadPlanListContents(wrap, shown);
   wrap.querySelector("#showMorePlans")?.addEventListener("click", () => {
     state.planVisibleDays += PLAN_DAYS_PER_PAGE;
@@ -882,11 +963,15 @@ async function loadHomeContent(container) {
       <button class="primary block cta" onclick="go('form')">+ 새 작업계획서 작성</button>
       <label style="margin-top:18px;">조회 범위</label>
       <select id="planViewFilter">${planViewFilterOptionsHtml(companiesRes.companies)}</select>
-      <h2 class="section-title" id="homePlanListTitle">작업계획서 목록</h2>
+      <div class="home-plan-list-heading"><h2 class="section-title" id="homePlanListTitle">작업계획서 목록</h2><button type="button" class="primary" id="planSummaryButton" disabled>요약</button></div>
       <div id="planListWrap"></div>`;
     state.homePlans = sortPlansForList(data.plans);
+    const currentIds = new Set(state.homePlans.map(plan => String(plan.id)));
+    for (const id of state.selectedPlanIds) if (!currentIds.has(id)) state.selectedPlanIds.delete(id);
+    container.querySelector("#planSummaryButton").addEventListener("click", openPlanSummary);
     renderPlanListSection();
     document.getElementById("planViewFilter").addEventListener("change", (e) => {
+      state.selectedPlanIds.clear();
       state.planViewFilter = e.target.value;
       state.planVisibleDays = PLAN_DAYS_PER_PAGE;
       loadHome(container);
