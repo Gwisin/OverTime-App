@@ -135,6 +135,18 @@
   }
   .home-plan-entry-company, .home-plan-entry-work { overflow: hidden; text-overflow: ellipsis; }
   .home-plan-entry-work { color: var(--sub); }
+  @media (max-width: 480px) {
+    .home-plan-mobile-row { grid-template-columns: minmax(0, 1fr) 30px; }
+    .home-plan-mobile-row .home-plan-entry {
+      grid-template-columns: 6.5em minmax(0, min(7em, 29%)) minmax(0, 1fr) auto;
+      column-gap: 3px;
+      padding-inline: 6px 2px;
+      font-size: 13px;
+    }
+    .home-plan-entry .badge { gap: 3px; padding-inline: 5px; }
+    .home-plan-entry .badge::before { width: 5px; height: 5px; }
+    .home-plan-mobile-row .home-plan-select input { width: 16px; height: 16px; }
+  }
   @media (min-width: 1024px) {
     main.home-main { max-width: 1200px; }
     .home-plan-cards { display: none; }
