@@ -123,9 +123,10 @@
   .summary-meta { display:flex; gap:clamp(4px, 1.3vw, 9px); align-items:baseline; white-space:nowrap; font-weight:700; }
   .summary-meta .company { min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .summary-date-short { display:none; }
-  .summary-work { margin:7px 0 0; padding-top:7px; border-top:1px solid var(--line); }
-  .summary-crew { margin:4px 0 0; color:var(--sub); }
-  .plan-summary-value { white-space:pre-wrap; }
+  .summary-work { --summary-body-top:7px; margin:7px 0 0; border-top:1px solid var(--line); }
+  .summary-crew { margin:4px 0 0; }
+  .plan-summary-value { position:relative; padding:var(--summary-body-top, 0px) 0 0 13px; font-weight:700; white-space:pre-wrap; }
+  .plan-summary-value::before { position:absolute; top:calc(var(--summary-body-top, 0px) + .75em - 3px); left:0; }
   @media (max-width:460px) {
     .plan-summary-dialog { padding:12px; }
     .summary-meta { font-size:clamp(11px, 3.4vw, 14px); }
@@ -174,7 +175,7 @@
 
   .detail-company { margin: 14px 0 0; color: var(--text); font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
   .detail-field-title { display: flex; align-items: center; gap: 7px; margin: 18px 0 7px; color: var(--text); font-size: 15px; font-weight: 700; }
-  .detail-field-title::before { content: ""; width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--accent); }
+  .plan-summary-value::before, .detail-field-title::before { content: ""; width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--accent); }
 
   .signature-canvas { width: 100%; height: 150px; border: 1.5px dashed #c5ccd6; border-radius: 10px; background: #fafbfc; touch-action: none; }
   .registration-signature { margin-top: 18px; padding-top: 2px; border-top: 1px solid var(--line); }
