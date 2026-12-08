@@ -118,9 +118,20 @@
   .plan-summary-dialog::backdrop { background:rgba(0,0,0,.45); }
   .plan-summary-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; }
   .plan-summary-heading h2 { margin:0; }
-  .plan-summary-card { overflow-wrap:anywhere; }
-  .plan-summary-card .detail-field-title { margin-top:12px; }
+  .card.plan-summary-card { padding:12px; overflow-wrap:anywhere; }
+  .plan-summary-card:last-child { margin-bottom:0; }
+  .summary-meta { display:flex; gap:clamp(4px, 1.3vw, 9px); align-items:baseline; white-space:nowrap; font-weight:700; }
+  .summary-meta .company { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .summary-date-short { display:none; }
+  .summary-work { margin:7px 0 0; padding-top:7px; border-top:1px solid var(--line); }
+  .summary-crew { margin:4px 0 0; color:var(--sub); }
   .plan-summary-value { white-space:pre-wrap; }
+  @media (max-width:460px) {
+    .plan-summary-dialog { padding:12px; }
+    .summary-meta { font-size:clamp(11px, 3.4vw, 14px); }
+    .summary-date-full { display:none; }
+    .summary-date-short { display:inline; }
+  }
   .home-plan-entry-company, .home-plan-entry-work { overflow: hidden; text-overflow: ellipsis; }
   .home-plan-entry-work { color: var(--sub); }
   @media (min-width: 1024px) {
@@ -868,13 +879,19 @@ function syncPlanSelection() {
   });
 }
 function summaryCardHtml(plan) {
+  const date = planDateLabel(plan.workDate);
+  const shortDate = plan.workDate ? date.slice(5) : date;
+  const company = esc(plan.company || "-");
   return `<article class="card plan-summary-card">
-    <div class="plan-summary-heading"><h2>${esc(planDateLabel(plan.workDate))}</h2>${planListBadgeHtml(plan)}</div>
-    <div class="muted">${esc(planListTime(plan))} · ${esc(plan.workType || "-")}</div>
-    <p class="detail-company">${esc(plan.company || "-")}</p>
-    <div class="detail-field-title">작업장소/내용</div><div class="plan-summary-value">${esc(plan.workLocation || "-")}</div>
-    <div class="detail-field-title">작업 인원/장비</div><div class="plan-summary-value">${esc(plan.workforceEquipment || "-")}</div>
-    <div class="detail-field-title">상주관리자</div><div class="plan-summary-value">협력업체: ${esc(plan.vendorManagerName || "-")}\n현대건설: ${esc(plan.hyundaiManagerName || "-")}</div>
+    <div class="summary-meta">
+      <span class="summary-date-full">${esc(date)}</span>
+      <span class="summary-date-short">${esc(shortDate)}</span>
+      <span>${esc(planListTime(plan))}</span>
+      <span>${esc(plan.workType || "-")}</span>
+      <span class="company" title="${company}">${company}</span>
+    </div>
+    <p class="summary-work plan-summary-value">${esc(plan.workLocation || "-")}</p>
+    <p class="summary-crew plan-summary-value">${esc(plan.workforceEquipment || "-")}</p>
   </article>`;
 }
 async function openPlanSummary() {
