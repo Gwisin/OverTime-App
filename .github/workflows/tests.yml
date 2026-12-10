@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # PR에서만 앞선 실행을 취소한다. main에서 취소하면 어떤 커밋은 테스트 결과 없이 남는다.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -24,4 +25,5 @@ jobs:
       - name: Worker tests
         run: npm --prefix worker test
       - name: Frontend tests
+        if: ${{ !cancelled() }}
         run: node --test tests/*.mjs
