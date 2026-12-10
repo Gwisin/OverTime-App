@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import worker from "./worker.js";
+import worker, { resetUsersCacheForTests } from "./worker.js";
 import { signedToken, keysResponse } from "./test-support/google-token.js";
 
 const env = {
@@ -18,6 +18,7 @@ function githubContent(value, sha = "sha") {
 }
 
 async function register(body, calls, existingUsers = {}) {
+  resetUsersCacheForTests();
   const originalFetch = globalThis.fetch;
   let currentUsers = structuredClone(existingUsers);
   globalThis.fetch = async (input, init = {}) => {

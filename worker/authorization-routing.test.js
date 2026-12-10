@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import worker from "./worker.js";
+import worker, { resetUsersCacheForTests } from "./worker.js";
 import { signedToken, keysResponse } from "./test-support/google-token.js";
 let activeToken = signedToken();
 
@@ -102,6 +102,7 @@ async function request(path, { method = "GET", body, token = activeToken, origin
 async function withMockFetch(options, callback) {
   const originalFetch = globalThis.fetch;
   const previousToken = activeToken;
+  resetUsersCacheForTests();
   activeToken = signedToken(options.email || "vendor@example.com");
   const mock = mockExternalRequests(options);
   globalThis.fetch = mock.fetch;
@@ -109,6 +110,7 @@ async function withMockFetch(options, callback) {
     await callback(mock.calls);
   } finally {
     globalThis.fetch = originalFetch;
+    resetUsersCacheForTests();
     activeToken = previousToken;
   }
 }

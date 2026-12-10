@@ -137,6 +137,24 @@ async function ghGetJson(env, path) {
   return { json: JSON.parse(text), sha: file.sha };
 }
 
+// users.json은 인증이 필요한 거의 모든 요청에서 읽힌다. 1분 캐시로 GitHub 호출과 응답 지연을 줄인다.
+// 앱 안에서 쓰기가 성공하면 즉시 비우므로 승인·정지·권한 변경은 바로 반영된다.
+// 캐시본은 복사해서 돌려주므로 호출부가 값을 고쳐도 캐시가 오염되지 않는다.
+const USERS_CACHE_MS = 60_000;
+let usersCache;
+
+export function resetUsersCacheForTests() {
+  usersCache = undefined;
+}
+
+async function readUsersFile(env) {
+  if (usersCache && usersCache.expires > Date.now()) return { json: structuredClone(usersCache.json) };
+  const file = await ghGetJson(env, "users.json");
+  if (file) usersCache = { json: file.json, expires: Date.now() + USERS_CACHE_MS };
+  return file ? { json: structuredClone(file.json) } : null;
+}
+
+
 async function ghPutJson(env, path, obj, sha, message) {
   const body = {
     message: message || `update ${path}`,
@@ -314,6 +332,7 @@ async function updateJsonWithRetry(env, path, mutatorFn, message, initialExistin
     const updated = mutatorFn(current);
     try {
       await ghPutJson(env, path, updated, existing ? existing.sha : undefined, message);
+      if (path === "users.json") resetUsersCacheForTests();
       return updated;
     } catch (e) {
       if (e.status === 409 && attempt === 0) continue; // sha 충돌, 재시도
@@ -468,7 +487,7 @@ async function handleAuth(request, env) {
     response.headers.set("Cache-Control", "no-store");
     return response;
   };
-  const usersFile = await ghGetJson(env, "users.json");
+  const usersFile = await readUsersFile(env);
   const users = usersFile ? usersFile.json : {};
   const record = users[googleUser.email];
   const accountStatus = accountStatusOf(record);
@@ -516,7 +535,7 @@ async function handleRegister(request, env) {
     return json({ error: `현대건설 소속은 드롭다운에서 "${HYUNDAI_COMPANY}"를 선택해주세요.` }, 400, env);
   }
   const org = orgFromCompany(companyName);
-  const usersFile = await ghGetJson(env, "users.json");
+  const usersFile = await readUsersFile(env);
   if (usersFile && usersFile.json[googleUser.email]) {
     return json({ error: "이미 가입 신청 또는 등록된 계정입니다.", code: "ACCOUNT_ALREADY_EXISTS" }, 409, env);
   }
@@ -556,7 +575,7 @@ async function handleRegister(request, env) {
 }
 
 async function handleCompanies(request, env) {
-  const usersFile = await ghGetJson(env, "users.json");
+  const usersFile = await readUsersFile(env);
   const users = usersFile ? usersFile.json : {};
   const set = new Set();
   Object.values(users).forEach((u) => {
@@ -1413,7 +1432,7 @@ const worker = {
       const currentUserGoogle = await requireAuth(request, env);
       if (!currentUserGoogle) return json({ error: "로그인이 필요합니다." }, 401, env);
 
-      const usersFile = await ghGetJson(env, "users.json");
+      const usersFile = await readUsersFile(env);
       const userRecord = usersFile && usersFile.json[currentUserGoogle.email];
       if (accountStatusOf(userRecord) !== "approved") {
         return json({ error: "승인되지 않은 계정입니다." }, 403, env);

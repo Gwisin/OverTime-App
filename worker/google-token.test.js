@@ -6,7 +6,7 @@ import { googleJwk, signedToken, keysResponse } from "./test-support/google-toke
 const env = { GOOGLE_CLIENT_ID: "google-client-id", ALLOWED_ORIGIN: "https://example.com",
   GITHUB_OWNER: "owner", GITHUB_REPO: "repo", GITHUB_TOKEN: "test" };
 let instance = 0;
-async function freshWorker() { return (await import(`./worker.js?jwt-test=${++instance}`)).default; }
+async function freshWorker() { return await import(`./worker.js?jwt-test=${++instance}`); }
 async function auth(worker, token) {
   return worker.fetch(new Request("https://worker.example/api/auth", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token }),
@@ -27,8 +27,8 @@ async function mocked(callback, keys = () => keysResponse()) {
   finally { globalThis.fetch = original; }
 }
 
-test("valid signed Google tokens reuse public keys while account status remains live", async () => {
-  const worker = await freshWorker();
+test("valid signed Google tokens reuse public keys and reread account status after the users cache expires", async () => {
+  const { default: worker, resetUsersCacheForTests: resetCache } = await freshWorker();
   await mocked(async (calls, setStatus) => {
     const first = await auth(worker, signedToken());
     assert.equal(first.status, 200);
@@ -36,15 +36,19 @@ test("valid signed Google tokens reuse public keys while account status remains 
     assert.match(first.headers.get("Server-Timing"), /google_keys;dur=/);
     assert.match(first.headers.get("Server-Timing"), /auth;dur=/);
     setStatus("suspended");
-    assert.equal((await (await auth(worker, signedToken())).json()).status, "suspended");
+    // 계정 상태는 60초 캐시가 지난 뒤 다시 읽는다. 캐시가 남아 있는 동안에는 이전 상태가 유지된다.
+    assert.equal((await (await auth(worker, signedToken())).json()).status, "approved");
     assert.equal(calls.filter((url) => url.includes("/certs")).length, 1);
+    assert.equal(calls.filter((url) => url.includes("users.json")).length, 1);
+    resetCache();
+    assert.equal((await (await auth(worker, signedToken())).json()).status, "suspended");
     assert.equal(calls.filter((url) => url.includes("users.json")).length, 2);
     assert.equal(calls.some((url) => url.includes("tokeninfo")), false);
   });
 });
 
 test("invalid claims, algorithms, encodings and signatures cannot read user data", async () => {
-  const worker = await freshWorker();
+  const { default: worker, resetUsersCacheForTests: resetCache } = await freshWorker();
   const valid = signedToken();
   const [header, payload, signature] = valid.split(".");
   const badSignature = Buffer.from(signature, "base64url"); badSignature[0] ^= 1;
@@ -69,7 +73,7 @@ test("invalid claims, algorithms, encodings and signatures cannot read user data
 });
 
 test("concurrent requests share a key lookup and accept both Google issuers", async () => {
-  const worker = await freshWorker();
+  const { default: worker, resetUsersCacheForTests: resetCache } = await freshWorker();
   await mocked(async (calls) => {
     const responses = await Promise.all([
       auth(worker, signedToken()), auth(worker, signedToken(undefined, { iss: "accounts.google.com" })),
@@ -80,7 +84,7 @@ test("concurrent requests share a key lookup and accept both Google issuers", as
 });
 
 test("key lookup failures fail closed and can recover on retry", async () => {
-  const worker = await freshWorker();
+  const { default: worker, resetUsersCacheForTests: resetCache } = await freshWorker();
   let fail = true;
   const originalError = console.error;
   console.error = () => {};
@@ -96,7 +100,7 @@ test("key lookup failures fail closed and can recover on retry", async () => {
 
 test("expired key cache and rotated key IDs trigger a fresh lookup", async () => {
   for (const rotation of [false, true]) {
-    const worker = await freshWorker();
+    const { default: worker, resetUsersCacheForTests: resetCache } = await freshWorker();
     const originalNow = Date.now;
     const now = originalNow();
     let elapsed = 0;
@@ -114,7 +118,7 @@ test("expired key cache and rotated key IDs trigger a fresh lookup", async () =>
 });
 
 test("app sessions survive Google expiry, restore without renewal and expire exactly at KST Sunday noon", async () => {
-  const worker = await freshWorker();
+  const { default: worker, resetUsersCacheForTests: resetCache } = await freshWorker();
   const originalNow = Date.now;
   const originalSecret = env.SESSION_SECRET;
   env.SESSION_SECRET = "test-only-session-secret-at-least-32-bytes";
@@ -143,9 +147,11 @@ test("app sessions survive Google expiry, restore without renewal and expire exa
       // The identity is valid but vendor cannot use signup management.
       assert.equal((await protectedRequest(sessionToken)).status, 403);
       setStatus("suspended");
+      resetCache();
       assert.equal((await (await auth(worker, sessionToken)).json()).status, "suspended");
       assert.equal((await protectedRequest(sessionToken)).status, 403);
       setStatus("approved");
+      resetCache();
       now = sessionExpiresAt - 1;
       assert.equal((await auth(worker, sessionToken)).status, 200);
       now = sessionExpiresAt;
@@ -156,7 +162,7 @@ test("app sessions survive Google expiry, restore without renewal and expire exa
 });
 
 test("app session tampering, wrong audience, wrong secret and missing setup fail closed", async () => {
-  const worker = await freshWorker();
+  const { default: worker, resetUsersCacheForTests: resetCache } = await freshWorker();
   const originalSecret = env.SESSION_SECRET;
   const originalError = console.error;
   console.error = () => {};
@@ -185,7 +191,7 @@ test("app session tampering, wrong audience, wrong secret and missing setup fail
 });
 
 test("weekly expiry handles Sunday boundaries, KST date changes and year rollover", async () => {
-  const worker = await freshWorker();
+  const { default: worker, resetUsersCacheForTests: resetCache } = await freshWorker();
   const originalNow = Date.now;
   const originalSecret = env.SESSION_SECRET;
   env.SESSION_SECRET = "test-only-session-secret-at-least-32-bytes";
@@ -220,7 +226,7 @@ test("weekly expiry handles Sunday boundaries, KST date changes and year rollove
 });
 
 test("legacy daily sessions keep their deadline and cannot cross Sunday noon", async () => {
-  const worker = await freshWorker();
+  const { default: worker, resetUsersCacheForTests: resetCache } = await freshWorker();
   const originalNow = Date.now;
   const originalSecret = env.SESSION_SECRET;
   env.SESSION_SECRET = "test-only-session-secret-at-least-32-bytes";
