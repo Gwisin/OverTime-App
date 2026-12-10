@@ -90,13 +90,43 @@ function b64DecodeUnicode(str) {
   return decodeURIComponent(escape(atob(str)));
 }
 
+// GitHub Contents API는 ETag 조건부 요청을 지원하고 304 응답은 호출 한도에 포함되지 않는다.
+// 파일 내용은 매 요청마다 새로 확인하되(계정 상태·플랜은 항상 최신), 바뀌지 않은 파일은 본문을 다시 받지 않는다.
+const ghFileCache = new Map();
+const ghFileCacheEntryLimit = 50;
+const ghFileCacheMaxContentLength = 64 * 1024;
+
+export function resetGhFileCacheForTests() {
+  ghFileCache.clear();
+}
+
+function ghFileCacheKey(env, path) {
+  return `${env.GITHUB_OWNER}/${env.GITHUB_REPO}/${env.GITHUB_BRANCH || "main"}:${path}`;
+}
+
 async function ghGetFile(env, path) {
+  const key = ghFileCacheKey(env, path);
+  const cached = ghFileCache.get(key);
+  const headers = ghHeaders(env);
+  if (cached) headers["If-None-Match"] = cached.etag;
   const res = await externalFetch(env, "github_read", ghUrl(env, path) + `?ref=${env.GITHUB_BRANCH || "main"}`, {
-    headers: ghHeaders(env),
+    headers,
   });
-  if (res.status === 404) return null;
+  if (res.status === 304) {
+    if (cached) return { sha: cached.sha, contentRaw: cached.contentRaw };
+    throw new Error(`GitHub GET 실패 (${path}): 304`);
+  }
+  if (res.status === 404) {
+    ghFileCache.delete(key);
+    return null;
+  }
   if (!res.ok) throw new Error(`GitHub GET 실패 (${path}): ${res.status} ${await res.text()}`);
   const data = await res.json();
+  const etag = res.headers.get("ETag");
+  if (etag && typeof data.content === "string" && data.content.length <= ghFileCacheMaxContentLength) {
+    if (ghFileCache.size >= ghFileCacheEntryLimit) ghFileCache.delete(ghFileCache.keys().next().value);
+    ghFileCache.set(key, { etag, sha: data.sha, contentRaw: data.content });
+  }
   return { sha: data.sha, contentRaw: data.content };
 }
 
