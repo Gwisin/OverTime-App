@@ -5,6 +5,95 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>보충작업계획서</title>
 <meta name="theme-color" content="#1b64da" />
+<script>
+  /* 화면 테마: 저장된 값(밝게/다크/기기 설정 따르기)을 첫 렌더 전에 적용해 깜빡임을 막는다. */
+  (function () {
+    var root = document.documentElement;
+    var media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    var COLORS = { light: "#ffffff", dark: "#171b21" };
+    function stored() {
+      try {
+        var value = localStorage.getItem("theme");
+        return value === "light" || value === "dark" || value === "auto" ? value : "auto";
+      } catch (error) {
+        return "auto";
+      }
+    }
+    function resolve(mode) {
+      if (mode === "light" || mode === "dark") return mode;
+      return media && media.matches ? "dark" : "light";
+    }
+    function apply() {
+      var mode = stored();
+      var theme = resolve(mode);
+      root.setAttribute("data-theme-mode", mode);
+      root.setAttribute("data-theme", theme);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute("content", COLORS[theme] || COLORS.light);
+      syncChecks();
+    }
+    function set(mode) {
+      try { localStorage.setItem("theme", mode); } catch (error) {}
+      apply();
+    }
+    function items() {
+      return document.querySelectorAll("[data-theme-mode-option]");
+    }
+    function syncChecks() {
+      var mode = stored();
+      var list = items();
+      for (var i = 0; i < list.length; i += 1) {
+        list[i].setAttribute("aria-checked", String(list[i].getAttribute("data-theme-mode-option") === mode));
+      }
+    }
+    function closeMenu() {
+      var menu = document.getElementById("themeMenu");
+      if (!menu || menu.hasAttribute("hidden")) return;
+      menu.setAttribute("hidden", "");
+      var button = document.getElementById("themeButton");
+      if (button) button.setAttribute("aria-expanded", "false");
+    }
+    function openMenu() {
+      var menu = document.getElementById("themeMenu");
+      if (!menu) return;
+      syncChecks();
+      menu.removeAttribute("hidden");
+      var button = document.getElementById("themeButton");
+      if (button) button.setAttribute("aria-expanded", "true");
+    }
+    function toggleMenu() {
+      var menu = document.getElementById("themeMenu");
+      if (!menu) return;
+      if (menu.hasAttribute("hidden")) openMenu();
+      else closeMenu();
+    }
+    window.__theme = { set: set, apply: apply, mode: stored, closeMenu: closeMenu };
+    apply();
+    if (media) {
+      var onChange = function () { if (stored() === "auto") apply(); };
+      if (media.addEventListener) media.addEventListener("change", onChange);
+      else if (media.addListener) media.addListener(onChange);
+    }
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      if (!target || !target.closest) return;
+      var option = target.closest("[data-theme-mode-option]");
+      if (option) {
+        set(option.getAttribute("data-theme-mode-option"));
+        closeMenu();
+        return;
+      }
+      if (target.closest("#themeButton")) {
+        toggleMenu();
+        return;
+      }
+      closeMenu();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closeMenu();
+    });
+  })();
+</script>
 <meta name="application-name" content="보충작업계획서" />
 <meta name="apple-mobile-web-app-title" content="보충작업" />
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png" />
@@ -255,6 +344,81 @@
   }
 
   #pdf-template { position: absolute; left: -9999px; top: 0; width: 794px; background: #fff; }
+
+  /* =========================================================
+     화면 테마 (밝게 / 다크 / 기기 설정 따르기)
+     ========================================================= */
+  .theme-menu-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+  .theme-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--card); color: var(--sub); cursor: pointer; }
+  .theme-btn:hover { color: var(--text); }
+  .theme-btn .ico { display: none; width: 18px; height: 18px; }
+  html[data-theme-mode="light"] .theme-btn .ico-light,
+  html[data-theme-mode="dark"] .theme-btn .ico-dark,
+  html[data-theme-mode="auto"] .theme-btn .ico-auto { display: block; }
+  .theme-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 200px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: 0 10px 28px rgba(16, 24, 40, 0.18); }
+  .theme-menu[hidden] { display: none; }
+  .theme-menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 42px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+  .theme-menu button::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: transparent; flex-shrink: 0; }
+  .theme-menu button .hint { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 500; }
+  html[data-theme-mode="light"] .theme-menu [data-theme-mode-option="light"],
+  html[data-theme-mode="dark"] .theme-menu [data-theme-mode-option="dark"],
+  html[data-theme-mode="auto"] .theme-menu [data-theme-mode-option="auto"] { background: var(--bg); color: var(--accent); }
+  html[data-theme-mode="light"] .theme-menu [data-theme-mode-option="light"]::before,
+  html[data-theme-mode="dark"] .theme-menu [data-theme-mode-option="dark"]::before,
+  html[data-theme-mode="auto"] .theme-menu [data-theme-mode-option="auto"]::before { background: var(--accent); }
+
+  /* 다크 테마 색상 */
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --accent: #5c9dff;
+    --bg: #0e1116;
+    --card: #171b21;
+    --line: #242a32;
+    --border: #333a45;
+    --text: #e7eaef;
+    --sub: #b3bcc8;
+    --muted: #939dab;
+    --danger: #ff6f66;
+    --success: #4bd694;
+    --warning: #f0b44b;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+  /* 카드 경계는 배경과 밝기 차가 작아 테두리로 구분한다. */
+  html[data-theme="dark"] .card { border: 1px solid var(--line); box-shadow: none; }
+  html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea,
+  html[data-theme="dark"] button:not(.primary):not(.link):not(.theme-btn):not(.home-plan-entry),
+  html[data-theme="dark"] .button-like,
+  html[data-theme="dark"] .date-label { background: #1d232b; border-color: var(--border); }
+  html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color: #7d8794; }
+  html[data-theme="dark"] button:not(.primary):not(.link):not(.theme-btn):not(.home-plan-entry):active,
+  html[data-theme="dark"] .button-like:active { background: #242b34; }
+  html[data-theme="dark"] button.load-recent { background: #1d232b; color: var(--sub); }
+  html[data-theme="dark"] button.load-recent:hover { background: #242b34; }
+  html[data-theme="dark"] button.load-recent:active { background: #2a323d; }
+  html[data-theme="dark"] .user-edit { background: #1b222a; }
+  html[data-theme="dark"] .manager-field { background: #1b222a; border-color: var(--line); }
+  html[data-theme="dark"] .fake-field { background: #161d24; border-color: var(--border); color: var(--muted); }
+  html[data-theme="dark"] .tabs { background: #1d232b; }
+  html[data-theme="dark"] .tabs button { background: transparent; }
+  html[data-theme="dark"] .tabs button.active { background: #2a3442; color: var(--text); box-shadow: none; }
+  html[data-theme="dark"] .home-plan-entry { background: transparent; color: var(--text); }
+  html[data-theme="dark"] .badge.draft, html[data-theme="dark"] .badge.suspended { background: #232a33; color: #aeb8c4; }
+  html[data-theme="dark"] .badge.pending { background: #3a2c14; color: var(--warning); }
+  html[data-theme="dark"] .badge.approving { background: #16294a; color: #7fb0ff; }
+  html[data-theme="dark"] .badge.approved { background: #12301f; color: var(--success); }
+  html[data-theme="dark"] .badge.rejected { background: #35191a; color: var(--danger); }
+  html[data-theme="dark"] .tag { background: #16294a; color: #7fb0ff; }
+  html[data-theme="dark"] .plan-summary-dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+  /* 서명은 검은 잉크로 그리므로 서명 칸은 테마와 무관하게 밝게 유지한다. */
+  /* 로그인 화면(밝은 그라데이션 배경)의 다크 버전 */
+  html[data-theme="dark"] body.is-login { background-color: #0b0f14; background-image: radial-gradient(900px 520px at 12% 8%, rgba(92, 157, 255, 0.10), transparent 62%), radial-gradient(800px 480px at 92% 92%, rgba(92, 157, 255, 0.07), transparent 62%), linear-gradient(180deg, #10151b 0%, #0b0f14 100%); }
+  html[data-theme="dark"] .login-card { border: 1px solid var(--line); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+  html[data-theme="dark"] .signature-canvas, html[data-theme="dark"] .sig-preview { background: #f7f8fa; border-color: #c5ccd6; }
+  /* 출력물(PDF)은 항상 밝은 색으로 만든다. */
+  @media print {
+    html[data-theme="dark"] { --accent: #1b64da; --bg: #ffffff; --card: #ffffff; --line: #eceef2; --border: #dfe3e9; --text: #191f28; --sub: #4e5968; --muted: #6b7684; --danger: #d92d20; --success: #0f7a3d; --warning: #b25e09; color-scheme: light; }
+    .theme-menu-wrap { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -473,6 +637,18 @@ function renderHeader() {
     <div class="title" style="cursor:pointer" onclick="refreshHome()">보충작업계획서</div>
     <div class="user">
       <div class="userinfo"><span>${esc(state.user.name)}</span><span>${esc(state.user.company)}</span></div>
+      <div class="theme-menu-wrap">
+        <button type="button" class="theme-btn" id="themeButton" aria-haspopup="menu" aria-expanded="false" aria-label="화면 테마">
+          <svg class="ico ico-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+          <svg class="ico ico-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg>
+          <svg class="ico ico-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        </button>
+        <div class="theme-menu" id="themeMenu" role="menu" aria-label="화면 테마" hidden>
+          <button type="button" role="menuitemradio" aria-checked="false" data-theme-mode-option="light">밝게</button>
+          <button type="button" role="menuitemradio" aria-checked="false" data-theme-mode-option="dark">다크</button>
+          <button type="button" role="menuitemradio" aria-checked="false" data-theme-mode-option="auto">기기 설정 따르기<span class="hint">자동</span></button>
+        </div>
+      </div>
       <button class="link" onclick="go('mypage')">마이페이지<span data-signup-count aria-live="polite">${signupCountHtml()}</span></button>
       <button class="link" onclick="logout()">로그아웃</button>
     </div>`;
@@ -537,7 +713,7 @@ function renderGoogleButton() {
   const width = Math.max(200, Math.min(available, 360));
   lastGsiWidth = width;
   el.innerHTML = "";
-  google.accounts.id.renderButton(el, { theme: "outline", size: "large", width });
+  google.accounts.id.renderButton(el, { theme: document.documentElement.getAttribute("data-theme") === "dark" ? "filled_black" : "outline", size: "large", width });
 }
 // 화면 회전/창 크기 변경 시 폭이 실제로 달라졌을 때만 버튼을 다시 그림
 let gsiResizeTimer = null;
