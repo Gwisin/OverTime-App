@@ -210,6 +210,7 @@
   .holiday-dialog-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; }
   .holiday-dialog-head h2 { margin:0; }
   .holiday-field { margin-bottom:12px; }
+  .holiday-field textarea#holidayManager { min-height:0; padding:8px 10px; font-size:13px; line-height:1.35; }
   .holiday-field label { display:block; margin-bottom:6px; font-size:12.5px; font-weight:700; color:var(--sub); }
   .holiday-field label .tag { margin-left:6px; color:var(--muted); font-weight:600; }
   .holiday-fixed { padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:#f7f8fa; color:var(--sub); font-size:13.5px; line-height:1.5; white-space:pre-line; }
@@ -219,6 +220,8 @@
   .holiday-body { display:flex; flex-direction:column; flex:1; min-height:0; }
   .holiday-grow { display:flex; flex:1; min-height:0; }
   .holiday-grow table { height:100%; }
+  .holiday-note { display:flex; flex:0 0 auto; min-height:14%; }
+  .holiday-note table { width:100%; height:100%; }
   .holiday-sheet table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px; }
   .holiday-sheet th, .holiday-sheet td { border:1px solid #333; padding:6px; vertical-align:middle; word-break:keep-all; }
   .holiday-sheet th { background:#eee; text-align:center; font-weight:700; }
@@ -1184,10 +1187,12 @@ function holidaySheetHtml(model) {
         </table>
       </div>
       <div class="gap"></div>
-      <table>
-        <colgroup><col style="width:22%"><col style="width:78%"></colgroup>
-        <tbody><tr><th>비 고</th><td class="pre">${esc(model.note)}</td></tr></tbody>
-      </table>
+      <div class="holiday-note">
+        <table>
+          <colgroup><col style="width:22%"><col style="width:78%"></colgroup>
+          <tbody><tr><th>비 고</th><td class="pre">${esc(model.note)}</td></tr></tbody>
+        </table>
+      </div>
     </div>`;
 }
 
@@ -1349,20 +1354,20 @@ async function createHolidayPdf(model) {
     { text: row.crew, w: crewWidth },
   ], 10.5, 20));
 
-  // 내용이 적으면 행 높이를 늘려 한 장을 채우고 비고를 맨 아래로 내린다.
-  // 한 행이 지나치게 커지지 않도록 늘어나는 폭을 제한하고, 남는 공간은 비고 칸으로 넘긴다.
-  const ROW_GROW_MAX = 45, NOTE_MAX = 60;
+  // 내용이 적으면 남는 공간을 행과 비고가 나눠 가져 한 장을 채운다.
+  // (비고를 아래에 붙이므로 표와 비고 사이에 빈 공간이 생기지 않는다)
+  const NOTE_MAX = 80;
   const bodyTop = y;
   const roomForRows = PAGE_BOTTOM - noteHeight - NOTE_GAP - bodyTop;
   const naturalTotal = naturalHeights.reduce((sum, value) => sum + value, 0);
   const fillPage = naturalTotal <= roomForRows;
   let heights = naturalHeights;
   if (fillPage) {
-    let extra = roomForRows - naturalTotal;
-    const rowGrowth = Math.min(extra, ROW_GROW_MAX * naturalHeights.length);
+    const extra = roomForRows - naturalTotal;
+    const noteGrowth = Math.max(0, Math.min(extra * 0.35, NOTE_MAX - noteHeight));
+    noteHeight += noteGrowth;
+    const rowGrowth = extra - noteGrowth;
     heights = naturalHeights.map((value) => value + rowGrowth / naturalHeights.length);
-    extra -= rowGrowth;
-    noteHeight += Math.min(extra, NOTE_MAX - noteHeight);
   }
 
   model.rows.forEach((row, index) => {
