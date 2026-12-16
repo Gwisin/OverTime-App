@@ -197,7 +197,7 @@
   .home-plan-entry:last-child { border-radius: 0 0 var(--radius) var(--radius); }
   .home-plan-list-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:22px 4px 10px; }
   .home-plan-list-heading .section-title { margin:0; }
-  #planSummaryButton { height:36px; padding:0 12px; white-space:nowrap; }
+  #planSummaryButton, #planHolidayButton { height:36px; padding:0 12px; white-space:nowrap; }
   .home-plan-mobile-row { display:grid; grid-template-columns:minmax(0,1fr) 36px; align-items:center; border-top:1px solid var(--line); }
   .home-plan-mobile-row .home-plan-entry { border-top:0; min-width:0; border-radius:0; }
   .home-plan-mobile-row:last-child .home-plan-entry { border-bottom-left-radius:var(--radius); }
@@ -213,15 +213,19 @@
   .holiday-field label { display:block; margin-bottom:6px; font-size:12.5px; font-weight:700; color:var(--sub); }
   .holiday-field label .tag { margin-left:6px; color:var(--muted); font-weight:600; }
   .holiday-fixed { padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:#f7f8fa; color:var(--sub); font-size:13.5px; line-height:1.5; white-space:pre-line; }
-  .holiday-sheet { padding:16px; border:1px solid var(--border); border-radius:8px; background:#fff; color:#111; }
+  .holiday-sheet { display:flex; flex-direction:column; padding:16px; border:1px solid var(--border); border-radius:8px; background:#fff; color:#111; }
   .holiday-sheet h3 { margin:0 0 14px; text-align:center; font-size:19px; font-weight:800; letter-spacing:.16em; }
   .holiday-sheet h3 span { display:inline-block; padding:0 4px 5px; border-bottom:2px solid #111; }
+  .holiday-body { display:flex; flex-direction:column; flex:1; min-height:0; }
+  .holiday-grow { display:flex; flex:1; min-height:0; }
+  .holiday-grow table { height:100%; }
   .holiday-sheet table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px; }
   .holiday-sheet th, .holiday-sheet td { border:1px solid #333; padding:6px; vertical-align:middle; word-break:keep-all; }
   .holiday-sheet th { background:#eee; text-align:center; font-weight:700; }
   .holiday-sheet .c { text-align:center; }
   .holiday-sheet .pre { white-space:pre-line; line-height:1.55; }
-  .holiday-sheet .gap { height:14px; }
+  .holiday-sheet .gap { height:14px; flex-shrink:0; }
+  @media (min-width:640px) { .holiday-sheet { aspect-ratio:210 / 297; } }
   .holiday-actions { display:flex; gap:8px; margin-top:14px; }
   .holiday-actions button { flex:1; }
   .home-plan-actions { display:flex; gap:6px; flex-shrink:0; }
@@ -1162,25 +1166,29 @@ function holidaySheetHtml(model) {
       <td class="pre">${esc(row.crew)}</td>
     </tr>`).join("");
   return `<h3><span>작업계획서</span></h3>
-    <table>
-      <colgroup><col style="width:22%"><col style="width:33%"><col style="width:15%"><col style="width:30%"></colgroup>
-      <tbody>
-        <tr><th>사업명</th><td colspan="3" class="c pre">${esc(HOLIDAY_PROJECT_NAME)}</td></tr>
-        <tr><th>일 자</th><td class="c">${esc(model.dateLabel)}</td><th>작업시간</th><td class="c">${esc(model.timeLabel)}</td></tr>
-        <tr><th>현대건설<br>상주관리자</th><td colspan="3" class="pre">${esc(model.manager)}</td></tr>
-      </tbody>
-    </table>
-    <div class="gap"></div>
-    <table>
-      <colgroup><col style="width:22%"><col style="width:42%"><col style="width:36%"></colgroup>
-      <thead><tr><th>업체명</th><th>주요작업</th><th>투입인원 및 장비</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    <div class="gap"></div>
-    <table>
-      <colgroup><col style="width:22%"><col style="width:78%"></colgroup>
-      <tbody><tr><th>비 고</th><td class="pre">${esc(model.note)}</td></tr></tbody>
-    </table>`;
+    <div class="holiday-body">
+      <table>
+        <colgroup><col style="width:22%"><col style="width:33%"><col style="width:15%"><col style="width:30%"></colgroup>
+        <tbody>
+          <tr><th>사업명</th><td colspan="3" class="c pre">${esc(HOLIDAY_PROJECT_NAME)}</td></tr>
+          <tr><th>일 자</th><td class="c">${esc(model.dateLabel)}</td><th>작업시간</th><td class="c">${esc(model.timeLabel)}</td></tr>
+          <tr><th>현대건설<br>상주관리자</th><td colspan="3" class="pre">${esc(model.manager)}</td></tr>
+        </tbody>
+      </table>
+      <div class="gap"></div>
+      <div class="holiday-grow">
+        <table>
+          <colgroup><col style="width:22%"><col style="width:42%"><col style="width:36%"></colgroup>
+          <thead><tr><th>업체명</th><th>주요작업</th><th>투입인원 및 장비</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+      <div class="gap"></div>
+      <table>
+        <colgroup><col style="width:22%"><col style="width:78%"></colgroup>
+        <tbody><tr><th>비 고</th><td class="pre">${esc(model.note)}</td></tr></tbody>
+      </table>
+    </div>`;
 }
 
 function holidayDialogBodyHtml(model) {
@@ -1324,6 +1332,8 @@ async function createHolidayPdf(model) {
   y += height + 7;
 
   const companyWidth = 38, workWidth = 80, crewWidth = W - companyWidth - workWidth;
+  const PAGE_BOTTOM = 287;   // A4 297mm - 아래 여백 10mm
+  const NOTE_GAP = 7;
   const drawHead = () => {
     holidayDrawCell(pdf, "업체명", M, y, companyWidth, 12, { shade: true, center: true, size: 11 });
     holidayDrawCell(pdf, "주요작업", M + companyWidth, y, workWidth, 12, { shade: true, center: true, size: 11 });
@@ -1331,13 +1341,33 @@ async function createHolidayPdf(model) {
     y += 12;
   };
   drawHead();
-  for (const row of model.rows) {
-    const rowHeight = holidayCellHeight(pdf, [
-      { text: row.company, w: companyWidth },
-      { text: row.work, w: workWidth },
-      { text: row.crew, w: crewWidth },
-    ], 10.5, 20);
-    if (y + rowHeight > 283) {
+
+  let noteHeight = Math.max(26, holidayCellHeight(pdf, [{ text: model.note, w: W - LABEL }], 10.5, 26));
+  const naturalHeights = model.rows.map((row) => holidayCellHeight(pdf, [
+    { text: row.company, w: companyWidth },
+    { text: row.work, w: workWidth },
+    { text: row.crew, w: crewWidth },
+  ], 10.5, 20));
+
+  // 내용이 적으면 행 높이를 늘려 한 장을 채우고 비고를 맨 아래로 내린다.
+  // 한 행이 지나치게 커지지 않도록 늘어나는 폭을 제한하고, 남는 공간은 비고 칸으로 넘긴다.
+  const ROW_GROW_MAX = 45, NOTE_MAX = 60;
+  const bodyTop = y;
+  const roomForRows = PAGE_BOTTOM - noteHeight - NOTE_GAP - bodyTop;
+  const naturalTotal = naturalHeights.reduce((sum, value) => sum + value, 0);
+  const fillPage = naturalTotal <= roomForRows;
+  let heights = naturalHeights;
+  if (fillPage) {
+    let extra = roomForRows - naturalTotal;
+    const rowGrowth = Math.min(extra, ROW_GROW_MAX * naturalHeights.length);
+    heights = naturalHeights.map((value) => value + rowGrowth / naturalHeights.length);
+    extra -= rowGrowth;
+    noteHeight += Math.min(extra, NOTE_MAX - noteHeight);
+  }
+
+  model.rows.forEach((row, index) => {
+    const rowHeight = heights[index];
+    if (!fillPage && y + rowHeight > PAGE_BOTTOM - noteHeight - NOTE_GAP) {
       pdf.addPage();
       y = M;
       drawHead();
@@ -1346,16 +1376,19 @@ async function createHolidayPdf(model) {
     holidayDrawCell(pdf, row.work, M + companyWidth, y, workWidth, rowHeight);
     holidayDrawCell(pdf, row.crew, M + companyWidth + workWidth, y, crewWidth, rowHeight);
     y += rowHeight;
-  }
-  y += 7;
+  });
 
-  height = Math.max(24, holidayCellHeight(pdf, [{ text: model.note, w: W - LABEL }], 10.5, 24));
-  if (y + height > 287) {
-    pdf.addPage();
-    y = M;
+  if (fillPage) {
+    y = PAGE_BOTTOM - noteHeight;
+  } else {
+    y += NOTE_GAP;
+    if (y + noteHeight > PAGE_BOTTOM) {
+      pdf.addPage();
+      y = M;
+    }
   }
-  holidayDrawCell(pdf, "비  고", M, y, LABEL, height, { shade: true, center: true, size: 11 });
-  holidayDrawCell(pdf, model.note, M + LABEL, y, W - LABEL, height);
+  holidayDrawCell(pdf, "비  고", M, y, LABEL, noteHeight, { shade: true, center: true, size: 11 });
+  holidayDrawCell(pdf, model.note, M + LABEL, y, W - LABEL, noteHeight);
 
   pdf.setProperties({ title: `휴일작업계획서_${String(model.date).replace(/-/g, "")}` });
   return pdf;
