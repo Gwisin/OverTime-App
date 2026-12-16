@@ -68,10 +68,25 @@ test("휴일 버튼은 같은 날짜의 휴일 작업만 활성화된다", () =>
   assert.equal(result.plans.length, 2);
 });
 
-test("투입인원 및 장비에서 관리자 성명 줄만 빠진다", () => {
+test("투입인원 및 장비에서 관리자 성명만 빠지고 인원·장비 숫자는 남는다", () => {
   const { context } = makeContext();
-  const value = "38명(관리자4, 크레인2, 항타기5)\n나동혁 차장, 이창호 차장, 김형주 대리, 장영운 사원";
-  assert.equal(context.holidayCrewOnly(value), "38명(관리자4, 크레인2, 항타기5)");
+  // 성명이 다음 줄에 있는 경우
+  assert.equal(
+    context.holidayCrewOnly("38명(관리자4, 크레인2, 항타기5)\n나동혁 차장, 이창호 차장, 김형주 대리, 장영운 사원"),
+    "38명(관리자4, 크레인2, 항타기5)"
+  );
+  // 성명이 같은 줄에 이어 적힌 경우에도 숫자가 사라지면 안 된다
+  assert.equal(
+    context.holidayCrewOnly("38명(관리자4, 크레인2, 항타기5) 나동혁 차장, 이창호 차장"),
+    "38명(관리자4, 크레인2, 항타기5)"
+  );
+  // 입력 안내 문구 줄은 뺀다
+  assert.equal(
+    context.holidayCrewOnly("8명(관리자 4, 유도원 3, 06W 1대)\nOOO 소장, OOO 과장\n(관리자 성명은 모두 입력 하시기 바랍니다.)"),
+    "8명(관리자 4, 유도원 3, 06W 1대)"
+  );
+  // 직책이 아닌 말(책임자)은 건드리지 않는다
+  assert.equal(context.holidayCrewOnly("안전 책임자 1명, 작업자 5명"), "안전 책임자 1명, 작업자 5명");
   assert.equal(context.holidayCrewOnly("11명(관리자1, 작업자3)"), "11명(관리자1, 작업자3)");
   assert.equal(context.holidayCrewOnly(""), "");
   assert.equal(context.holidayCrewOnly(null), "");

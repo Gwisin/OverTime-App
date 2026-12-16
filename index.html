@@ -1100,14 +1100,20 @@ const HOLIDAY_PROJECT_NAME = "양동구역 제4-2·7지구 도시정비형 재�
 const HOLIDAY_MANAGER_DEFAULT = "수행팀\n지원팀\n안전팀\n품질팀";
 const HOLIDAY_MANAGER_KEY = "overtimeHolidayManager";
 const HOLIDAY_NOTE_KEY = "overtimeHolidayNote";
-// 투입인원 및 장비에서 관리자 성명 줄(직책이 붙은 줄)은 뺀다.
-const HOLIDAY_MANAGER_TITLES = /(소장|부장|차장|과장|대리|주임|사원|팀장|매니저|책임|기사|반장|실장|이사)/;
+// 투입인원 및 장비에서 관리자 성명("이름 + 직책")만 걷어낸다.
+// 이름이 같은 줄에 이어 적혀 있어도 인원·장비 숫자는 남도록 줄을 통째로 버리지 않는다.
+const HOLIDAY_NAME_TOKEN = /[가-힣A-Za-z]{2,4}\s?(?:소장|부장|차장|과장|대리|주임|사원|팀장|매니저|책임|기사|반장|실장|이사)(?![가-힣])/g;
 
 function holidayCrewOnly(value) {
   return String(value || "")
     .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line && !HOLIDAY_MANAGER_TITLES.test(line))
+    .map((line) => line
+      .replace(HOLIDAY_NAME_TOKEN, "")
+      .replace(/(\s*[,·、]\s*)+/g, ", ")
+      .replace(/\s{2,}/g, " ")
+      .replace(/^[\s,·、/]+|[\s,·、/]+$/g, "")
+      .trim())
+    .filter((line) => line && !/관리자\s*성명/.test(line))
     .join("\n");
 }
 
