@@ -205,6 +205,26 @@
   .home-plan-select input { width:18px; height:18px; margin:0; padding:0; accent-color:var(--accent); cursor:pointer; }
   .plan-summary-dialog { width:min(560px, calc(100% - 24px)); max-height:90vh; padding:16px; border:1px solid var(--border); border-radius:var(--radius); background:var(--bg); color:var(--text); overflow:auto; }
   .plan-summary-dialog::backdrop { background:rgba(0,0,0,.45); }
+  .holiday-dialog { width:min(760px, calc(100% - 24px)); max-height:92vh; padding:16px; border:1px solid var(--border); border-radius:var(--radius); background:var(--bg); color:var(--text); overflow:auto; }
+  .holiday-dialog::backdrop { background:rgba(0,0,0,.45); }
+  .holiday-dialog-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; }
+  .holiday-dialog-head h2 { margin:0; }
+  .holiday-field { margin-bottom:12px; }
+  .holiday-field label { display:block; margin-bottom:6px; font-size:12.5px; font-weight:700; color:var(--sub); }
+  .holiday-field label .tag { margin-left:6px; color:var(--muted); font-weight:600; }
+  .holiday-fixed { padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:#f7f8fa; color:var(--sub); font-size:13.5px; line-height:1.5; white-space:pre-line; }
+  .holiday-sheet { padding:16px; border:1px solid var(--border); border-radius:8px; background:#fff; color:#111; }
+  .holiday-sheet h3 { margin:0 0 14px; text-align:center; font-size:19px; font-weight:800; letter-spacing:.16em; }
+  .holiday-sheet h3 span { display:inline-block; padding:0 4px 5px; border-bottom:2px solid #111; }
+  .holiday-sheet table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px; }
+  .holiday-sheet th, .holiday-sheet td { border:1px solid #333; padding:6px; vertical-align:middle; word-break:keep-all; }
+  .holiday-sheet th { background:#eee; text-align:center; font-weight:700; }
+  .holiday-sheet .c { text-align:center; }
+  .holiday-sheet .pre { white-space:pre-line; line-height:1.55; }
+  .holiday-sheet .gap { height:14px; }
+  .holiday-actions { display:flex; gap:8px; margin-top:14px; }
+  .holiday-actions button { flex:1; }
+  .home-plan-actions { display:flex; gap:6px; flex-shrink:0; }
   .plan-summary-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; }
   .plan-summary-heading h2 { margin:0; }
   .card.plan-summary-card { padding:12px; overflow-wrap:anywhere; }
@@ -1063,10 +1083,294 @@ function syncPlanSelection() {
   const button = document.getElementById("planSummaryButton");
   const count = selectedSummaryPlans().length;
   if (button) { button.disabled = !count; button.textContent = count ? `요약 (${count})` : "요약"; }
+  const holidayButton = document.getElementById("planHolidayButton");
+  if (holidayButton) {
+    const eligibility = holidayEligibility();
+    holidayButton.disabled = !eligibility.ok;
+    holidayButton.title = eligibility.ok ? "선택한 휴일 작업을 1페이지로 출력합니다." : eligibility.reason;
+  }
   document.querySelectorAll("input[data-summary-id]").forEach(input => {
     input.checked = state.selectedPlanIds.has(input.dataset.summaryId);
   });
 }
+// ── 휴일 작업계획서 1페이지 출력 ─────────────────────────────────────────────
+// 같은 날짜의 "휴일" 작업계획서를 골라 한 장으로 묶는다. 사업명은 고정이고,
+// 상주관리자와 비고는 화면에서 직접 입력한다(마지막 입력값을 기억).
+const HOLIDAY_PROJECT_NAME = "양동구역 제4-2·7지구 도시정비형 재개발 사업\n(밀레니엄 힐튼호텔 부지 개발사업)";
+const HOLIDAY_MANAGER_DEFAULT = "수행팀\n지원팀\n안전팀\n품질팀";
+const HOLIDAY_MANAGER_KEY = "overtimeHolidayManager";
+const HOLIDAY_NOTE_KEY = "overtimeHolidayNote";
+// 투입인원 및 장비에서 관리자 성명 줄(직책이 붙은 줄)은 뺀다.
+const HOLIDAY_MANAGER_TITLES = /(소장|부장|차장|과장|대리|주임|사원|팀장|매니저|책임|기사|반장|실장|이사)/;
+
+function holidayCrewOnly(value) {
+  return String(value || "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !HOLIDAY_MANAGER_TITLES.test(line))
+    .join("\n");
+}
+
+function holidayEligibility() {
+  const plans = selectedSummaryPlans();
+  if (!plans.length) return { ok: false, reason: "휴일 작업계획서를 선택하면 1페이지로 출력할 수 있습니다." };
+  if (plans.some((plan) => plan.workType !== "휴일")) return { ok: false, reason: "휴일 작업만 한 장으로 출력할 수 있습니다." };
+  if (new Set(plans.map((plan) => plan.workDate)).size > 1) return { ok: false, reason: "한 장에는 같은 날짜만 담을 수 있습니다." };
+  return { ok: true, reason: "", plans };
+}
+
+// 같은 업체가 여러 건이면 한 줄로 합치고, 주요작업과 투입인원은 줄을 바꿔 잇는다.
+function holidayRows(plans) {
+  const rows = new Map();
+  for (const plan of plans) {
+    const company = plan.company || "-";
+    if (!rows.has(company)) rows.set(company, { company, work: [], crew: [] });
+    const row = rows.get(company);
+    row.work.push(String(plan.workLocation || "").trim() || "-");
+    row.crew.push(holidayCrewOnly(plan.workforceEquipment) || "-");
+  }
+  return [...rows.values()].map((row) => ({
+    company: row.company,
+    work: row.work.join("\n"),
+    crew: row.crew.join("\n"),
+  }));
+}
+
+function holidayStoredValue(key, fallback) {
+  try {
+    const value = localStorage.getItem(key);
+    return value == null ? fallback : value;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function holidayRemember(key, value) {
+  try { localStorage.setItem(key, value); } catch (e) {}
+}
+
+function holidaySheetHtml(model) {
+  const rows = model.rows.map((row) => `<tr>
+      <td class="c">${esc(row.company)}</td>
+      <td class="pre">${esc(row.work)}</td>
+      <td class="pre">${esc(row.crew)}</td>
+    </tr>`).join("");
+  return `<h3><span>작업계획서</span></h3>
+    <table>
+      <colgroup><col style="width:22%"><col style="width:33%"><col style="width:15%"><col style="width:30%"></colgroup>
+      <tbody>
+        <tr><th>사업명</th><td colspan="3" class="c pre">${esc(HOLIDAY_PROJECT_NAME)}</td></tr>
+        <tr><th>일 자</th><td class="c">${esc(model.dateLabel)}</td><th>작업시간</th><td class="c">${esc(model.timeLabel)}</td></tr>
+        <tr><th>현대건설<br>상주관리자</th><td colspan="3" class="pre">${esc(model.manager)}</td></tr>
+      </tbody>
+    </table>
+    <div class="gap"></div>
+    <table>
+      <colgroup><col style="width:22%"><col style="width:42%"><col style="width:36%"></colgroup>
+      <thead><tr><th>업체명</th><th>주요작업</th><th>투입인원 및 장비</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="gap"></div>
+    <table>
+      <colgroup><col style="width:22%"><col style="width:78%"></colgroup>
+      <tbody><tr><th>비 고</th><td class="pre">${esc(model.note)}</td></tr></tbody>
+    </table>`;
+}
+
+function holidayDialogBodyHtml(model) {
+  return `<div class="holiday-field">
+      <label>사업명<span class="tag">고정</span></label>
+      <div class="holiday-fixed">${esc(HOLIDAY_PROJECT_NAME)}</div>
+    </div>
+    <div class="holiday-field">
+      <label for="holidayManager">현대건설 상주관리자<span class="tag">직접 입력</span></label>
+      <textarea id="holidayManager" rows="4">${esc(model.manager)}</textarea>
+    </div>
+    <div class="holiday-field">
+      <label for="holidayNote">비고<span class="tag">직접 입력</span></label>
+      <textarea id="holidayNote" rows="3" placeholder="필요할 때만 입력합니다.">${esc(model.note)}</textarea>
+    </div>
+    <div class="holiday-sheet" data-holiday-sheet>${holidaySheetHtml(model)}</div>
+    <div class="holiday-actions"><button type="button" class="primary" data-holiday-pdf>PDF로 출력</button></div>`;
+}
+
+async function openHolidayPlan() {
+  const check = holidayEligibility();
+  if (!check.ok || document.getElementById("holidayPlanDialog")) return;
+  const dialog = document.createElement("dialog");
+  dialog.id = "holidayPlanDialog";
+  dialog.className = "holiday-dialog";
+  dialog.setAttribute("aria-labelledby", "holidayPlanTitle");
+  dialog.innerHTML = `<div class="holiday-dialog-head"><h2 id="holidayPlanTitle">휴일 작업계획서</h2><button type="button" data-holiday-close>닫기</button></div><div data-holiday-body><p class="muted">불러오는 중...</p></div>`;
+  document.body.appendChild(dialog);
+  dialog.querySelector("[data-holiday-close]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.showModal();
+
+  const token = state.idToken, user = state.user;
+  const details = [];
+  for (const plan of check.plans) {
+    if (!dialog.isConnected || !dialog.open || token !== state.idToken || user !== state.user) return;
+    try {
+      const data = await api("/api/plans/" + encodeURIComponent(plan.id));
+      details.push(data.plan || plan);
+    } catch (e) {
+      details.push(plan);
+    }
+  }
+  if (!dialog.isConnected || !dialog.open || !details.length) return;
+
+  const first = details[0];
+  const model = {
+    date: first.workDate || "",
+    dateLabel: formatDateLabel(first.workDate),
+    timeLabel: first.workTimeStart && first.workTimeEnd ? `${first.workTimeStart}~${first.workTimeEnd}` : "",
+    rows: holidayRows(details),
+    manager: holidayStoredValue(HOLIDAY_MANAGER_KEY, HOLIDAY_MANAGER_DEFAULT),
+    note: holidayStoredValue(HOLIDAY_NOTE_KEY, ""),
+  };
+
+  const body = dialog.querySelector("[data-holiday-body]");
+  body.innerHTML = holidayDialogBodyHtml(model);
+  const syncSheet = () => {
+    model.manager = dialog.querySelector("#holidayManager").value;
+    model.note = dialog.querySelector("#holidayNote").value;
+    dialog.querySelector("[data-holiday-sheet]").innerHTML = holidaySheetHtml(model);
+  };
+  dialog.querySelector("#holidayManager").addEventListener("input", (event) => {
+    holidayRemember(HOLIDAY_MANAGER_KEY, event.target.value);
+    syncSheet();
+  });
+  dialog.querySelector("#holidayNote").addEventListener("input", (event) => {
+    holidayRemember(HOLIDAY_NOTE_KEY, event.target.value);
+    syncSheet();
+  });
+  dialog.querySelector("[data-holiday-pdf]").addEventListener("click", (event) => {
+    syncSheet();
+    printHolidayPdf({ ...model });
+    event.currentTarget.blur();
+  });
+}
+
+const HOLIDAY_PDF_MM = 72 / 25.4;
+
+function holidayCellHeight(pdf, items, size, minHeight) {
+  let height = minHeight;
+  for (const item of items) {
+    pdf.setFontSize(size);
+    const lines = pdf.splitTextToSize(String(item.text ?? "").replace(/\r\n?/g, "\n"), item.w - 6);
+    height = Math.max(height, lines.length * size / HOLIDAY_PDF_MM * 1.32 + 5.5);
+  }
+  return height;
+}
+
+function holidayDrawCell(pdf, text, x, y, width, height, { shade = false, center = false, size = 10.5 } = {}) {
+  pdf.setDrawColor(60);
+  pdf.setLineWidth(0.3);
+  pdf.setFillColor(shade ? 213 : 255);
+  pdf.rect(x, y, width, height, "FD");
+  pdf.setFont("NanumGothic", shade ? "bold" : "normal");
+  pdf.setTextColor(0);
+  pdf.setFontSize(size);
+  const lines = pdf.splitTextToSize(String(text ?? "").replace(/\r\n?/g, "\n"), width - 6);
+  const lineHeight = size / HOLIDAY_PDF_MM * 1.32;
+  const startY = y + (height - lines.length * lineHeight) / 2 + size / HOLIDAY_PDF_MM * 0.92;
+  pdf.text(lines, center ? x + width / 2 : x + 3, startY, { align: center ? "center" : "left", lineHeightFactor: 1.32 });
+}
+
+async function createHolidayPdf(model) {
+  const [, fonts] = await Promise.all([loadExportLibrary("jspdf"), loadPdfFonts()]);
+  const pdf = new window.jspdf.jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true, putOnlyUsedFonts: true });
+  ["normal", "bold"].forEach((style, index) => {
+    const filename = `NanumGothic-${style}.ttf`;
+    pdf.addFileToVFS(filename, fonts[index]);
+    pdf.addFont(filename, "NanumGothic", style);
+  });
+
+  const M = 10, W = 190, LABEL = 38;
+  let y = 22;
+  pdf.setFont("NanumGothic", "bold");
+  pdf.setFontSize(17);
+  pdf.setTextColor(0);
+  const titleWidth = pdf.getTextWidth("작업계획서");
+  pdf.text("작업계획서", M + W / 2, y, { align: "center" });
+  pdf.setDrawColor(0);
+  pdf.setLineWidth(0.5);
+  pdf.line(M + W / 2 - titleWidth / 2, y + 2.6, M + W / 2 + titleWidth / 2, y + 2.6);
+  y += 12;
+
+  let height = holidayCellHeight(pdf, [{ text: HOLIDAY_PROJECT_NAME, w: W - LABEL }], 10.5, 14);
+  holidayDrawCell(pdf, "사업명", M, y, LABEL, height, { shade: true, center: true, size: 11 });
+  holidayDrawCell(pdf, HOLIDAY_PROJECT_NAME, M + LABEL, y, W - LABEL, height, { center: true });
+  y += height;
+
+  const dateWidth = 46, timeLabelWidth = 28, timeWidth = W - LABEL - dateWidth - timeLabelWidth;
+  height = 12;
+  holidayDrawCell(pdf, "일  자", M, y, LABEL, height, { shade: true, center: true, size: 11 });
+  holidayDrawCell(pdf, model.dateLabel, M + LABEL, y, dateWidth, height, { center: true });
+  holidayDrawCell(pdf, "작업시간", M + LABEL + dateWidth, y, timeLabelWidth, height, { shade: true, center: true, size: 11 });
+  holidayDrawCell(pdf, model.timeLabel, M + LABEL + dateWidth + timeLabelWidth, y, timeWidth, height, { center: true });
+  y += height;
+
+  height = holidayCellHeight(pdf, [{ text: model.manager, w: W - LABEL }], 10.5, 16);
+  holidayDrawCell(pdf, "현대건설\n상주관리자", M, y, LABEL, height, { shade: true, center: true, size: 11 });
+  holidayDrawCell(pdf, model.manager, M + LABEL, y, W - LABEL, height);
+  y += height + 7;
+
+  const companyWidth = 38, workWidth = 80, crewWidth = W - companyWidth - workWidth;
+  const drawHead = () => {
+    holidayDrawCell(pdf, "업체명", M, y, companyWidth, 12, { shade: true, center: true, size: 11 });
+    holidayDrawCell(pdf, "주요작업", M + companyWidth, y, workWidth, 12, { shade: true, center: true, size: 11 });
+    holidayDrawCell(pdf, "투입인원 및 장비", M + companyWidth + workWidth, y, crewWidth, 12, { shade: true, center: true, size: 11 });
+    y += 12;
+  };
+  drawHead();
+  for (const row of model.rows) {
+    const rowHeight = holidayCellHeight(pdf, [
+      { text: row.company, w: companyWidth },
+      { text: row.work, w: workWidth },
+      { text: row.crew, w: crewWidth },
+    ], 10.5, 20);
+    if (y + rowHeight > 283) {
+      pdf.addPage();
+      y = M;
+      drawHead();
+    }
+    holidayDrawCell(pdf, row.company, M, y, companyWidth, rowHeight, { center: true });
+    holidayDrawCell(pdf, row.work, M + companyWidth, y, workWidth, rowHeight);
+    holidayDrawCell(pdf, row.crew, M + companyWidth + workWidth, y, crewWidth, rowHeight);
+    y += rowHeight;
+  }
+  y += 7;
+
+  height = Math.max(24, holidayCellHeight(pdf, [{ text: model.note, w: W - LABEL }], 10.5, 24));
+  if (y + height > 287) {
+    pdf.addPage();
+    y = M;
+  }
+  holidayDrawCell(pdf, "비  고", M, y, LABEL, height, { shade: true, center: true, size: 11 });
+  holidayDrawCell(pdf, model.note, M + LABEL, y, W - LABEL, height);
+
+  pdf.setProperties({ title: `휴일작업계획서_${String(model.date).replace(/-/g, "")}` });
+  return pdf;
+}
+
+async function printHolidayPdf(model) {
+  const preview = window.open("", "_blank");
+  if (!preview) return alert("PDF 미리보기 새 탭을 열 수 없습니다. 브라우저의 팝업 차단을 해제해주세요.");
+  preview.document.write("<!doctype html><title>PDF 준비 중</title><p style='font-family:sans-serif;padding:24px'>PDF를 준비하고 있습니다...</p>");
+  preview.document.close();
+  try {
+    const pdf = await createHolidayPdf(model);
+    const url = URL.createObjectURL(pdf.output("blob"));
+    preview.location.replace(url);
+    setTimeout(() => URL.revokeObjectURL(url), 300000);
+  } catch (e) {
+    preview.close();
+    alert(e.message);
+  }
+}
+
 function summaryCardHtml(plan) {
   const date = planDateLabel(plan.workDate);
   const shortDate = plan.workDate ? date.slice(5) : date;
@@ -1169,12 +1473,13 @@ async function loadHomeContent(container) {
       <button class="primary block cta" onclick="go('form')">+ 새 작업계획서 작성</button>
       <label style="margin-top:18px;">조회 범위</label>
       <select id="planViewFilter">${planViewFilterOptionsHtml(companiesRes.companies)}</select>
-      <div class="home-plan-list-heading"><h2 class="section-title" id="homePlanListTitle">작업계획서 목록</h2><button type="button" class="primary" id="planSummaryButton" disabled>요약</button></div>
+      <div class="home-plan-list-heading"><h2 class="section-title" id="homePlanListTitle">작업계획서 목록</h2><div class="home-plan-actions"><button type="button" id="planHolidayButton" disabled title="휴일 작업을 고르면 1페이지로 출력할 수 있습니다.">휴일</button><button type="button" class="primary" id="planSummaryButton" disabled>요약</button></div></div>
       <div id="planListWrap"></div>`;
     state.homePlans = sortPlansForList(data.plans);
     const currentIds = new Set(state.homePlans.map(plan => String(plan.id)));
     for (const id of state.selectedPlanIds) if (!currentIds.has(id)) state.selectedPlanIds.delete(id);
     container.querySelector("#planSummaryButton").addEventListener("click", openPlanSummary);
+    container.querySelector("#planHolidayButton").addEventListener("click", openHolidayPlan);
     renderPlanListSection();
     document.getElementById("planViewFilter").addEventListener("change", (e) => {
       state.selectedPlanIds.clear();
