@@ -151,7 +151,9 @@ async function readUsersFile(env) {
   if (usersCache && usersCache.expires > Date.now()) return { json: structuredClone(usersCache.json) };
   const file = await ghGetJson(env, "users.json");
   if (file) usersCache = { json: file.json, expires: Date.now() + USERS_CACHE_MS };
-  return file ? { json: structuredClone(file.json) } : null;
+  // 처음 읽은 파일은 쓰기에도 재사용할 수 있도록 SHA를 함께 반환한다.
+  // 1분 캐시에서 가져온 값에는 SHA를 주지 않아 쓰기 시 최신 파일을 다시 조회한다.
+  return file ? { json: structuredClone(file.json), sha: file.sha } : null;
 }
 
 
@@ -327,9 +329,10 @@ async function ghDeleteFile(env, path, sha, message) {
 // index.json 처럼 동시수정 충돌이 날 수 있는 파일을 안전하게 갱신 (충돌시 1회 재시도)
 async function updateJsonWithRetry(env, path, mutatorFn, message, initialExisting) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const existing = attempt === 0 && initialExisting !== undefined ? initialExisting : await ghGetJson(env, path);
+    const canReuse = initialExisting === null || Boolean(initialExisting?.sha);
+    const existing = attempt === 0 && canReuse ? initialExisting : await ghGetJson(env, path);
     const current = existing ? existing.json : [];
-    const updated = mutatorFn(current);
+    const updated = await mutatorFn(current);
     try {
       await ghPutJson(env, path, updated, existing ? existing.sha : undefined, message);
       if (path === "users.json") resetUsersCacheForTests();
@@ -858,24 +861,36 @@ async function handleAdminSetStatus(request, env, currentUser, usersFile) {
 async function handleAdminDeleteUser(request, env, currentUser, usersFile) {
   const { email } = await readJson(request);
   if (isAdminEmail(env, email)) return json({ error: "ADMIN 계정은 삭제할 수 없습니다." }, 403, env);
-  const rec = usersFile && usersFile.json[email];
-  if (!rec) return json({ error: "사용자를 찾을 수 없습니다." }, 404, env);
-  if (rec.signatureUrl) {
-    try {
-      const sf = await ghGetFile(env, rec.signatureUrl);
-      if (sf) await ghDeleteFile(env, rec.signatureUrl, sf.sha, `사용자 삭제로 서명 제거: ${email}`);
-    } catch (e) {}
-  }
+  let signature;
   await updateJsonWithRetry(
     env,
     "users.json",
-    (users) => {
+    async (users) => {
+      const rec = Object.hasOwn(users, email) && users[email];
+      if (!rec) throw publicError(404, "사용자를 찾을 수 없습니다.", "USER_NOT_FOUND");
+      // 재시도 때도 실제 삭제할 계정의 서명 경로와 현재 SHA를 확보한다.
+      signature = null;
+      if (rec.signatureUrl) {
+        try {
+          const sf = await ghGetFile(env, rec.signatureUrl);
+          if (sf) signature = { path: rec.signatureUrl, sha: sf.sha };
+        } catch (e) {}
+      }
       delete users[email];
       return users;
     },
     `audit user.delete target=${email} actor=${currentUser.email}`,
     usersFile
   );
+  // 계정 정보 삭제가 성공한 뒤에만 기존 서명을 삭제한다.
+  // 그 사이 서명이 변경되면 기존 SHA로 삭제할 수 없어 새 서명을 보호한다.
+  if (signature) {
+    try {
+      await ghDeleteFile(env, signature.path, signature.sha, `사용자 삭제로 서명 제거: ${email}`);
+    } catch (e) {
+      console.warn("User signature cleanup failed", { target: email });
+    }
+  }
   auditLog("user.delete", currentUser, email);
   return json({ ok: true }, 200, env);
 }
