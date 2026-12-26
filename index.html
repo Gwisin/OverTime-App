@@ -1429,7 +1429,7 @@ function summaryCardHtml(plan) {
     </div>
     <p class="summary-work plan-summary-value">${esc(plan.workLocation || "-")}</p>
     <p class="summary-crew plan-summary-value">${esc(plan.workforceEquipment || "-")}</p>
-    <p class="summary-manager plan-summary-value">현대건설 상주관리자: ${esc(plan.hyundaiManagerName || "-")}</p>
+    <p class="summary-manager plan-summary-value">${esc(plan.hyundaiManagerName || "-")}</p>
   </article>`;
 }
 async function openPlanSummary() {
