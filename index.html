@@ -240,7 +240,7 @@
   .summary-meta .company { min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .summary-date-short { display:none; }
   .summary-work { --summary-body-top:7px; margin:7px 0 0; border-top:1px solid var(--line); }
-  .summary-crew { margin:4px 0 0; }
+  .summary-crew, .summary-manager { margin:4px 0 0; }
   .plan-summary-value { position:relative; padding:var(--summary-body-top, 0px) 0 0 13px; white-space:pre-wrap; }
   .plan-summary-value::before { position:absolute; top:calc(var(--summary-body-top, 0px) + .75em - 3px); left:0; }
   @media (max-width:460px) {
@@ -1429,6 +1429,7 @@ function summaryCardHtml(plan) {
     </div>
     <p class="summary-work plan-summary-value">${esc(plan.workLocation || "-")}</p>
     <p class="summary-crew plan-summary-value">${esc(plan.workforceEquipment || "-")}</p>
+    <p class="summary-manager plan-summary-value">${esc(plan.hyundaiManagerName || "-")}</p>
   </article>`;
 }
 async function openPlanSummary() {

@@ -44,17 +44,22 @@ test("home plan rows and cards escape data and avoid inline handlers", () => {
   assert.equal(context.planStatusClass(attack), "");
 });
 
-test("summary renders three fields with escaped content and omits approval and manager data", () => {
+test("summary renders four fields with escaped content and only the Hyundai manager name", () => {
   const context = makeContext();
   const markup = context.summaryCardHtml({
     workDate: "2026-12-08", workTimeStart: "17:00", workTimeEnd: "18:00", workType: "연장",
     company: attack, workLocation: "현장 / " + attack, workforceEquipment: "작업자 4명",
     status: "approved", vendorManagerName: "협력업체 담당자", hyundaiManagerName: "현장 담당자",
+    hyundaiManagerEmail: "manager@example.com",
   });
   assert.match(markup, /2026\.12\.08\(화\).*[\s\S]*12\.08\(화\)/);
   assert.match(markup, /17:00~18:00[\s\S]*연장[\s\S]*&lt;img[\s\S]*현장 \/ &lt;img[\s\S]*작업자 4명/);
-  assert.doesNotMatch(markup, /<img|badge|detail-field-title|승인완료|담당자|상주관리자/);
-  assert.match(context.summaryCardHtml({}), /일자 미정[\s\S]*summary-crew plan-summary-value">-</);
+  assert.match(markup, /summary-crew plan-summary-value">작업자 4명<\/p>\s*<p class="summary-manager plan-summary-value">현장 담당자<\/p>/);
+  assert.doesNotMatch(markup, /<img|badge|detail-field-title|승인완료|현대건설 상주관리자|협력업체 담당자|manager@example\.com/);
+  const managerMarkup = context.summaryCardHtml({ hyundaiManagerName: attack });
+  assert.match(managerMarkup, /summary-manager plan-summary-value">&lt;img/);
+  assert.doesNotMatch(managerMarkup, /<img/);
+  assert.match(context.summaryCardHtml({}), /일자 미정[\s\S]*summary-crew plan-summary-value">-<\/p>\s*<p class="summary-manager plan-summary-value">-<\/p>/);
 });
 
 test("home groups whole work dates in both layouts and paginates by date", () => {
